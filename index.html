@@ -1,0 +1,465 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<title>Player Hub</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;1,400&family=Alegreya+SC:wght@500;700&family=Alegreya+Sans:wght@400;500;700;800&display=swap">
+<style>
+  /* The players' wiki of a campaign: what they have learned, nothing they have not. It reads only
+     the Player Hub export (backend/scripts/hub_export.py), which holds the notes the DM has shared
+     with `share: players`, already stripped of DM content, plus the party and the published recaps.
+     The page never sees the vault. Tavern theme (candlelit oak, brass, parchment ink) on the console's layout.
+     Three ways to run: on the console server (bridge.js), on claude.ai (the artifact runtime), or as
+     the password-locked site hub_publish.py builds, where window.HUB_SITE replaces the bridge tag and
+     the page decrypts hub.bin and its pictures in the browser (PBKDF2 -> AES-CTR + HMAC, Web Crypto). */
+  :root {
+    /* tavern by candlelight: oak for paper, parchment for ink, brass where the console has teal */
+    --paper: #23180F; --paper-2: #2E2015; --paper-3: #3A2819; --line: #4A3422; --line-2: #5A4029; --line-3: #7A5A38;
+    --ink: #F1E2C2; --ink-2: #E6D6B8; --ink-3: #D8C39E; --ink-4: #BFA987; --muted: #A48E6E; --muted-2: #86735A;
+    --teal: #D4A24C; --teal-bg: rgba(212, 162, 76, .16); --blue: #8FB3D9; --blue-bg: rgba(110, 150, 200, .18);
+    --orange: #E8925A; --orange-bg: rgba(224, 112, 58, .18); --yellow: #E8C77A; --yellow-bg: rgba(232, 199, 122, .20);
+    --green: #A9C17A; --green-bg: rgba(140, 170, 90, .18); --purple: #C49ADB; --purple-bg: rgba(160, 110, 190, .18);
+    --red: #E0705F; --red-bg: rgba(176, 69, 59, .22);
+    --ale: #E8C77A; --glow: rgba(255, 170, 70, .35);
+    --display: "Alegreya SC", Georgia, serif; --body: "Alegreya Sans", "Gill Sans", system-ui, sans-serif; --read: "Alegreya", Georgia, serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink-2); font-family: var(--body); font-size: 16px; line-height: 1.45; }
+  button, input, select { font: inherit; color: inherit; }
+  a { color: var(--teal); text-decoration: none; } a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .eyebrow { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+
+  header.top { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 12px 24px; background: var(--paper); border-bottom: 1px solid var(--paper-3); }
+  .ident { display: flex; flex-direction: column; min-width: 0; margin-right: auto; }
+  .ident .t { font-family: var(--display); font-weight: 700; font-size: 26px; color: var(--ink); line-height: 1.1; }
+  .ident .s { font-size: 14px; color: var(--muted); }
+  .ident .s b { color: var(--ink-3); font-weight: 700; }
+  .search { position: relative; flex: 0 1 320px; min-width: 200px; }
+  .search input { width: 100%; height: 38px; padding: 0 12px 0 34px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--paper-2); }
+  .search svg { position: absolute; left: 10px; top: 11px; width: 16px; height: 16px; color: var(--muted); }
+  select.camp { height: 38px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--paper-2); padding: 0 10px; }
+
+  .wrap { display: grid; grid-template-columns: 210px minmax(0, 1fr); max-width: 1240px; margin: 0 auto; }
+  nav.side { position: sticky; top: 63px; align-self: start; padding: 20px 12px 20px 24px; display: flex; flex-direction: column; gap: 2px; }
+  nav.side a { display: flex; justify-content: space-between; align-items: center; padding: 7px 12px; border-radius: 9px; color: var(--ink-3); font-weight: 700; }
+  nav.side a:hover { background: var(--paper-2); text-decoration: none; }
+  nav.side a[aria-current] { background: var(--teal-bg); color: var(--teal); }
+  nav.side a span { font-size: 12px; color: var(--muted-2); font-weight: 700; font-variant-numeric: tabular-nums; }
+  nav.side .sep { height: 1px; background: var(--paper-3); margin: 8px 12px; }
+  main { min-width: 0; padding: 24px 28px 64px; }
+
+  h1.pt { font-family: var(--display); font-weight: 700; font-size: 34px; color: var(--ink); margin: 0 0 4px; line-height: 1.1; }
+  h2.sec { font-family: var(--display); font-weight: 700; font-size: 20px; color: var(--ink); margin: 28px 0 12px; }
+  .lede { color: var(--muted); margin: 0 0 18px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 16px; }
+  .badge { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--paper-3); color: var(--ink-3); }
+  .badge.npc { background: var(--orange-bg); color: var(--orange); border-color: transparent; }
+  .badge.pc { background: var(--blue-bg); color: var(--blue); border-color: transparent; }
+  .badge.location { background: var(--green-bg); color: var(--green); border-color: transparent; }
+  .badge.faction { background: var(--purple-bg); color: var(--purple); border-color: transparent; }
+  .badge.item { background: var(--yellow-bg); color: var(--yellow); border-color: transparent; }
+  .badge.homebrew { background: var(--red-bg); color: var(--red); border-color: transparent; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .card { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); overflow: hidden; color: inherit; transition: border-color .12s, transform .12s; }
+  a.card:hover { text-decoration: none; border-color: var(--line-3); transform: translateY(-1px); }
+  .card .img { aspect-ratio: 4 / 3; background: var(--paper-2) center / cover no-repeat; display: grid; place-items: center; font-family: var(--display); font-size: 40px; color: var(--line-3); }
+  .card .bd { padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 4px; }
+  .card .nm { font-weight: 800; font-size: 17px; color: var(--ink); }
+  .card .sm { font-size: 14px; color: var(--ink-4); }
+  .card .meta { font-size: 13px; color: var(--muted); }
+
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; }
+  .panel { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; background: var(--paper); }
+  .panel + .panel { margin-top: 14px; }
+  .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 15px; }
+  .facts dt { color: var(--muted); text-transform: capitalize; } .facts dd { margin: 0; color: var(--ink-2); font-weight: 500; }
+  .portrait { width: 100%; border-radius: 12px; display: block; margin-bottom: 14px; background: var(--paper-2); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 14px; padding: 3px 10px; border-radius: 999px; background: var(--paper-2); border: 1px solid var(--line); color: var(--ink-3); }
+  a.chip:hover { text-decoration: none; border-color: var(--line-3); }
+
+  .prose { font-family: var(--read); font-size: 18px; line-height: 1.6; color: var(--ink-2); max-width: 68ch; }
+  .prose h2, .prose h3, .prose h4 { font-family: var(--display); color: var(--ink); line-height: 1.2; margin: 1.4em 0 .4em; }
+  .prose h2 { font-size: 22px; } .prose h3 { font-size: 19px; } .prose h4 { font-size: 17px; }
+  .prose p { margin: 0 0 .8em; } .prose ul, .prose ol { margin: 0 0 .8em; padding-left: 1.4em; }
+  .prose blockquote { margin: 0 0 1em; padding: 10px 16px; border-left: 4px solid var(--teal); background: var(--teal-bg); border-radius: 0 10px 10px 0; }
+  .prose blockquote p:last-child { margin-bottom: 0; }
+  .prose table { border-collapse: collapse; margin: 0 0 1em; font-family: var(--body); font-size: 15px; }
+  .prose th, .prose td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; } .prose th { background: var(--paper-2); }
+  .prose code { font-size: .85em; background: var(--paper-2); padding: 1px 5px; border-radius: 4px; }
+  .prose hr { border: 0; border-top: 1px solid var(--line); margin: 1.4em 0; }
+  .prose .empty { color: var(--muted); font-style: italic; }
+
+  .sess { display: flex; flex-direction: column; gap: 12px; }
+  .srow { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; color: inherit; }
+  a.srow:hover { text-decoration: none; border-color: var(--line-3); }
+  .srow .n { font-family: var(--display); font-weight: 700; font-size: 30px; color: var(--teal); line-height: 1; text-align: center; }
+  .srow .n small { display: block; font-size: 11px; letter-spacing: .1em; color: var(--muted); margin-bottom: 4px; }
+  .srow .tt { font-weight: 800; font-size: 17px; color: var(--ink); }
+  .srow .ex { font-size: 15px; color: var(--ink-4); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .srow .dt { font-size: 13px; color: var(--muted); }
+  .pager { display: flex; justify-content: space-between; gap: 12px; margin-top: 28px; }
+
+  .results li { margin-bottom: 12px; } .results { list-style: none; padding: 0; margin: 0; }
+  .results .sn { font-size: 14px; color: var(--ink-4); }
+  mark { background: var(--yellow-bg); color: inherit; padding: 0 1px; border-radius: 2px; }
+  .wait { color: var(--muted); padding: 40px 0; }
+  .foot { margin-top: 48px; font-size: 12px; color: var(--muted-2); }
+  .lock { max-width: 380px; margin: 12vh auto 0; padding: 28px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); }
+  .lock h1 { font-family: var(--display); font-size: 28px; margin: 0 0 6px; color: var(--ink); }
+  .lock p { color: var(--muted); margin: 0 0 18px; }
+  .lock input[type=password] { width: 100%; height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--paper-2); font-size: 17px; }
+  .lock label.rm { display: flex; align-items: center; gap: 8px; margin: 12px 0 18px; font-size: 14px; color: var(--ink-4); }
+  .lock button, .lockbtn { height: 42px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--teal); background: var(--teal); color: var(--paper); font-weight: 800; cursor: pointer; }
+  .lock button:disabled { opacity: .6; cursor: wait; }
+  .lock .err { color: var(--red); font-weight: 700; margin: 12px 0 0; min-height: 1.4em; }
+  .lockbtn { height: 38px; background: var(--paper-2); color: var(--ink-3); border-color: var(--line-2); }
+  body.locked header.top .search { visibility: hidden; } body.locked nav.side { display: none; }
+  body.locked .wrap { grid-template-columns: minmax(0, 1fr); }
+
+  /* ---- tavern touches ---- */
+  body {
+    background:
+      radial-gradient(ellipse at 50% -5%, rgba(255, 170, 80, .13), transparent 55%),
+      repeating-linear-gradient(92deg, rgba(0,0,0,0) 0, rgba(0,0,0,.07) 3px, rgba(255,200,140,.018) 7px, rgba(0,0,0,0) 11px),
+      var(--paper);
+    background-attachment: fixed;
+  }
+  ::selection { background: rgba(224, 112, 58, .35); }
+  header.top { background: rgba(26, 18, 12, .94); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); box-shadow: 0 2px 14px rgba(0,0,0,.45); }
+  .ident .t { color: var(--ale); text-shadow: 0 0 16px var(--glow), 0 2px 0 rgba(0,0,0,.6); letter-spacing: .02em; }
+  h1.pt { color: var(--ale); text-shadow: 0 0 18px var(--glow), 0 2px 0 rgba(0,0,0,.6); letter-spacing: .02em; }
+  h1.pt::after { content: "\2766"; display: block; font-size: 16px; color: var(--teal); opacity: .8; margin-top: 4px; }
+  h2.sec { color: var(--teal); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  h2.sec::before, .prose h2::before { content: "\2726  "; font-size: .6em; vertical-align: middle; color: var(--teal); }
+  .prose h2 { color: var(--teal); border-bottom: 1px solid var(--line); padding-bottom: .15em; }
+  .prose h3 { color: #D9B072; } .prose h4 { color: #C89A5B; }
+  .prose a, .card .nm a { border-bottom: 1px dotted currentColor; } .prose a:hover { text-decoration: none; text-shadow: 0 0 8px var(--glow); }
+  .prose blockquote { font-style: italic; border-left-color: #E0703A; background: rgba(224, 112, 58, .10); }
+  .prose hr { border: 0; height: 1.4em; text-align: center; overflow: visible; margin: 1.2em 0; }
+  .prose hr::after { content: "\2E3B  \2694  \2E3B"; color: var(--line-3); letter-spacing: .3em; }
+  .prose th { background: var(--paper-3); font-family: var(--display); letter-spacing: .03em; }
+  .prose table { box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+  nav.side a[aria-current] { background: linear-gradient(90deg, rgba(212, 162, 76, .26), transparent); color: var(--ale); }
+  .card, .panel, .srow, .lock { background: rgba(46, 32, 21, .78); border-color: var(--line); box-shadow: 0 3px 12px rgba(0,0,0,.35); }
+  a.card:hover, a.srow:hover { border-color: var(--teal); box-shadow: 0 4px 18px rgba(0,0,0,.45), 0 0 14px rgba(212, 162, 76, .18); }
+  .card .img { background-color: var(--paper-3); color: var(--line-3); border-bottom: 2px solid var(--line); }
+  .card .nm, .srow .tt { color: var(--ink); }
+  .portrait { border: 3px solid var(--line-2); box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+  .srow .n { color: var(--ale); text-shadow: 0 0 10px var(--glow); }
+  .search input, select.camp, .lock input[type=password] { background: rgba(20, 13, 8, .7); border-color: var(--line-2); }
+  .lock h1 { color: var(--ale); text-shadow: 0 0 16px var(--glow); }
+  .lock h1::before { content: "\2694  "; font-size: .7em; color: var(--teal); }
+  .lock button { color: #1A120C; }
+  .lockbtn { background: var(--paper-3); }
+  mark { background: rgba(232, 199, 122, .35); }
+  ::-webkit-scrollbar { width: 11px; height: 11px; } ::-webkit-scrollbar-track { background: #1A120C; }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; } ::-webkit-scrollbar-thumb:hover { background: #A77A33; }
+
+  @media (max-width: 860px) {
+    .wrap { grid-template-columns: minmax(0, 1fr); }
+    nav.side { position: static; flex-direction: row; overflow-x: auto; padding: 8px 16px; gap: 4px; border-bottom: 1px solid var(--paper-3); }
+    nav.side a { white-space: nowrap; gap: 6px; } nav.side .sep { display: none; }
+    main { padding: 18px 16px 48px; }
+    .hero { grid-template-columns: minmax(0, 1fr); } .hero aside { order: -1; }
+    header.top { padding: 10px 16px; } .search { flex: 1 1 100%; }
+  }
+</style>
+
+<header class="top">
+  <div class="ident"><span class="t" id="title">Player Hub</span><span class="s" id="sub"></span></div>
+  <select class="camp" id="camp" hidden aria-label="Campaign"></select>
+  <button class="lockbtn" id="lockbtn" type="button" hidden title="Forget the password on this device">Lock</button>
+  <label class="search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/></svg><input id="q" type="search" placeholder="Search the hub" autocomplete="off"></label>
+</header>
+<div class="wrap">
+  <nav class="side" id="nav" aria-label="Sections"></nav>
+  <main id="main"><p class="wait">Loading…</p></main>
+</div>
+
+<script>window.HUB_SITE = {"file": "hub.bin", "salt": "1194db9ccfe4fbe7d1603365c511e82c", "iter": 600000};</script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const IMG = (window.claude && window.claude.local) ? "/data/hub/" : "";
+  const SITE = window.HUB_SITE || null;   // set only in the published, password-locked site
+  const blobs = {};                        // picture path -> object URL of the decrypted picture
+  const imgUrl = src => !src ? "" : SITE ? (blobs[src] || "") : IMG + src;
+  const KINDS = [
+    ["party", "Party", t => t === "pc"], ["people", "People", t => t === "npc"], ["places", "Places", t => t === "location"],
+    ["factions", "Factions", t => t === "faction"], ["items", "Items", t => t === "item"],
+    ["lore", "Lore", t => !["pc", "npc", "location", "faction", "item"].includes(t)],
+  ];
+  const TYPE_LABEL = { pc: "Party", npc: "Person", location: "Place", faction: "Faction", item: "Item", world: "World" };
+  let hub = null, ident = null, unsub = null, db = null;
+
+  // ---------- safe markdown: escape first, then a small subset ----------
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  function inline(s) {
+    s = esc(s);
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    s = s.replace(/\[([^\]]+)\]\((#\/[a-z0-9\/-]+|https?:\/\/[^\s)]+)\)/g, (m, t, u) =>
+      '<a href="' + u + '"' + (u[0] === "#" ? "" : ' target="_blank" rel="noopener"') + ">" + t + "</a>");
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>").replace(/(^|\W)_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>");
+    return s;
+  }
+  function md(src) {
+    const lines = String(src || "").replace(/\r/g, "").split("\n");
+    let out = [], i = 0;
+    const isTableSep = l => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+    const cells = l => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
+    while (i < lines.length) {
+      const l = lines[i];
+      if (!l.trim()) { i++; continue; }
+      let m;
+      if ((m = l.match(/^(#{1,6})\s+(.*)$/))) { const n = Math.min(4, Math.max(2, m[1].length)); out.push("<h" + n + ">" + inline(m[2]) + "</h" + n + ">"); i++; continue; }
+      if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
+      if (/^>/.test(l)) { const b = []; while (i < lines.length && /^>/.test(lines[i])) { b.push(lines[i].replace(/^>\s?/, "")); i++; } out.push("<blockquote>" + md(b.join("\n")) + "</blockquote>"); continue; }
+      if (/^\s*\|/.test(l) && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+        const head = cells(l); i += 2; const rows = [];
+        while (i < lines.length && /^\s*\|/.test(lines[i])) { rows.push(cells(lines[i])); i++; }
+        out.push("<table><thead><tr>" + head.map(c => "<th>" + inline(c) + "</th>").join("") + "</tr></thead><tbody>" +
+          rows.map(r => "<tr>" + r.map(c => "<td>" + inline(c) + "</td>").join("") + "</tr>").join("") + "</tbody></table>");
+        continue;
+      }
+      if ((m = l.match(/^\s*([-*+]|\d+[.)])\s+/))) {
+        const ordered = /\d/.test(m[1]); const items = [];
+        while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) {
+          let t = lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, ""); i++;
+          while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !/^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) { t += " " + lines[i].trim(); i++; }
+          t = t.replace(/^\[([ xX])\]\s*/, (mm, x) => x === " " ? "☐ " : "☑ ");
+          items.push("<li>" + inline(t) + "</li>");
+        }
+        out.push((ordered ? "<ol>" : "<ul>") + items.join("") + (ordered ? "</ol>" : "</ul>"));
+        continue;
+      }
+      const p = [];
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|>|\s*([-*+]|\d+[.)])\s+|\s*\|)/.test(lines[i])) { p.push(lines[i].trim()); i++; }
+      if (!p.length) { p.push(lines[i].trim()); i++; }
+      out.push("<p>" + inline(p.join(" ")) + "</p>");
+    }
+    return out.join("\n");
+  }
+  const plain = s => String(s || "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*_`>#|]/g, " ").replace(/\s+/g, " ").trim();
+
+  // ---------- helpers ----------
+  const pages = () => (hub && hub.pages) || {};
+  const pageList = test => Object.entries(pages()).filter(([, p]) => test(p.type)).sort((a, b) => a[1].title.localeCompare(b[1].title));
+  const sessById = id => (hub.sessions || []).find(s => s.id === id);
+  const sessLabel = s => s.title || ("Session " + (s.number != null ? s.number : s.name));
+  const initials = t => t.replace(/^(the|a|an)\s+/i, "").split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase();
+  const imgStyle = src => imgUrl(src) ? ' style="background-image:url(\'' + esc(imgUrl(src)).replace(/'/g, "%27") + '\')"' : "";
+  const fmtDate = d => { if (!d) return ""; const t = new Date(d + "T00:00:00"); return isNaN(t) ? d : t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); };
+  function card(slug, p, meta) {
+    return '<a class="card" href="#/p/' + slug + '"><div class="img"' + imgStyle(p.image) + ">" + (imgUrl(p.image) ? "" : esc(initials(p.title))) + '</div><div class="bd"><span class="nm">' +
+      esc(p.title) + "</span>" + (p.summary ? '<span class="sm">' + inline(p.summary) + "</span>" : "") + (meta ? '<span class="meta">' + meta + "</span>" : "") + "</div></a>";
+  }
+  function sessRow(s) {
+    return '<a class="srow" href="#/s/' + s.id + '"><div class="n"><small>SESSION</small>' + esc(s.number != null ? s.number : "–") + '</div><div><div class="tt">' + esc(sessLabel(s)) +
+      '</div><div class="dt">' + esc(fmtDate(s.date)) + '</div><div class="ex">' + esc(plain(s.recap).slice(0, 260)) + "</div></div></a>";
+  }
+
+  // ---------- views ----------
+  function viewHome() {
+    const st = hub.state || {}; const sess = hub.sessions || [];
+    const last = sess[sess.length - 1];
+    let h = '<h1 class="pt">' + esc(hub.name) + "</h1>" + (hub.world ? '<p class="lede">A campaign in ' + esc(hub.world) + "</p>" : "");
+    h += '<div class="hero"><div>';
+    if (last) h += '<div class="eyebrow">Last session</div><h2 class="sec" style="margin-top:4px">' + esc(sessLabel(last)) + "</h2>" +
+      '<div class="prose">' + md(last.recap) + '</div><p><a href="#/s/' + last.id + '">Read in full and see who was there →</a></p>';
+    else h += '<p class="prose empty">No session recaps yet.</p>';
+    h += "</div><aside>";
+    if (st.party_location || st.in_world_date) {
+      h += '<div class="panel"><dl class="facts">' + (st.party_location ? "<dt>Where</dt><dd>" + inline(st.party_location) + "</dd>" : "") +
+        (st.in_world_date ? "<dt>When</dt><dd>" + esc(st.in_world_date) + "</dd>" : "") + "<dt>Sessions</dt><dd>" + sess.length + "</dd></dl></div>";
+    }
+    if (st.threads) h += '<div class="panel"><div class="eyebrow">Open threads</div><div class="prose" style="font-size:16px">' + md(st.threads) + "</div></div>";
+    h += "</aside></div>";
+    if ((hub.party || []).length) h += '<h2 class="sec">The party</h2>' + partyGrid();
+    const recent = Object.entries(pages()).filter(([, p]) => last && p.sessions.includes(last.id) && p.type !== "pc");
+    if (recent.length) h += '<h2 class="sec">Met or seen last session</h2><div class="grid">' + recent.map(([s, p]) => card(s, p, esc(TYPE_LABEL[p.type] || p.type))).join("") + "</div>";
+    return h;
+  }
+  function partyGrid() {
+    return '<div class="grid">' + (hub.party || []).map(c => {
+      const meta = [c.class && (c.class + (c.subclass ? " (" + c.subclass + ")" : "")), c.level && ("level " + c.level), c.player && ("played by " + c.player)].filter(Boolean).map(esc).join(" · ");
+      const p = { title: c.name, summary: c.summary, image: c.image };
+      return c.page ? card(c.page, p, meta) : card("", p, meta).replace('<a class="card" href="#/p/">', '<div class="card">').replace(/<\/a>$/, "</div>");
+    }).join("") + "</div>";
+  }
+  function viewKind(key) {
+    const k = KINDS.find(x => x[0] === key); if (!k) return viewHome();
+    if (key === "party") return '<h1 class="pt">The party</h1><p class="lede">' + (hub.party || []).length + " adventurers</p>" + partyGrid();
+    const list = pageList(k[2]);
+    return '<h1 class="pt">' + k[1] + '</h1><p class="lede">' + list.length + (list.length === 1 ? " entry" : " entries") + "</p>" +
+      (list.length ? '<div class="grid">' + list.map(([s, p]) => card(s, p, p.sessions.length ? "Seen in " + p.sessions.length + " session" + (p.sessions.length > 1 ? "s" : "") : "")).join("") + "</div>" : '<p class="prose empty">Nothing here yet.</p>');
+  }
+  function viewSessions() {
+    const sess = (hub.sessions || []).slice().reverse();
+    return '<h1 class="pt">Sessions</h1><p class="lede">' + sess.length + " recaps, newest first</p>" + (sess.length ? '<div class="sess">' + sess.map(sessRow).join("") + "</div>" : '<p class="prose empty">No session recaps yet.</p>');
+  }
+  function viewSession(id) {
+    const all = hub.sessions || []; const i = all.findIndex(s => s.id === id); const s = all[i];
+    if (!s) return '<p class="prose empty">That session is not in the hub.</p>';
+    const who = s.pages.filter(x => pages()[x]).map(x => '<a class="chip" href="#/p/' + x + '">' + esc(pages()[x].title) + "</a>").join("");
+    let h = '<div class="eyebrow">Session ' + esc(s.number != null ? s.number : "") + (s.date ? " · " + esc(fmtDate(s.date)) : "") + '</div><h1 class="pt">' + esc(sessLabel(s)) + "</h1>";
+    h += '<div class="hero" style="margin-top:18px"><div class="prose">' + md(s.recap) + "</div><aside>" + (who ? '<div class="panel"><div class="eyebrow" style="margin-bottom:8px">In this session</div><div class="chips">' + who + "</div></div>" : "") + "</aside></div>";
+    h += '<div class="pager"><span>' + (i > 0 ? '<a href="#/s/' + all[i - 1].id + '">← ' + esc(sessLabel(all[i - 1])) + "</a>" : "") + "</span><span>" + (i < all.length - 1 ? '<a href="#/s/' + all[i + 1].id + '">' + esc(sessLabel(all[i + 1])) + " →</a>" : "") + "</span></div>";
+    return h;
+  }
+  function viewPage(slug) {
+    const p = pages()[slug]; if (!p) return '<p class="prose empty">That page is not in the hub.</p>';
+    let h = '<h1 class="pt">' + esc(p.title) + '</h1><div class="badges"><span class="badge ' + esc(p.type) + '">' + esc(TYPE_LABEL[p.type] || p.type) + "</span>" + (p.homebrew ? '<span class="badge homebrew">Homebrew</span>' : "") + "</div>";
+    h += (p.summary ? '<p class="lede" style="font-size:18px">' + inline(p.summary) + "</p>" : "") + '<div class="hero"><div><div class="prose">' + (p.body ? md(p.body) : '<p class="empty">Nothing more is known yet.</p>') + "</div></div><aside>";
+    if (imgUrl(p.image)) h += '<img class="portrait" alt="" src="' + esc(imgUrl(p.image)) + '">' + (p.image_credit ? '<p class="credit" style="font-size:12px;opacity:.7;margin:4px 0 0">Art: ' + esc(p.image_credit) + '</p>' : "");
+    const f = Object.entries(p.fields || {});
+    if (f.length) h += '<div class="panel"><dl class="facts">' + f.map(([k, v]) => "<dt>" + esc(k.replace(/_/g, " ")) + "</dt><dd>" + inline(v) + "</dd>").join("") + "</dl></div>";
+    if (p.sessions.length) h += '<div class="panel"><div class="eyebrow" style="margin-bottom:8px">Appears in</div><div class="chips">' + p.sessions.map(sessById).filter(Boolean).map(s => '<a class="chip" href="#/s/' + s.id + '">' + esc(sessLabel(s)) + "</a>").join("") + "</div></div>";
+    const rel = [...new Set([...(p.links || []), ...(p.mentioned_in || [])])].filter(x => pages()[x]);
+    if (rel.length) h += '<div class="panel"><div class="eyebrow" style="margin-bottom:8px">Related</div><div class="chips">' + rel.map(x => '<a class="chip" href="#/p/' + x + '">' + esc(pages()[x].title) + "</a>").join("") + "</div></div>";
+    h += "</aside></div>";
+    return h;
+  }
+  function viewSearch(q) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = t => words.every(w => t.includes(w));
+    const snip = t => { const i = t.toLowerCase().indexOf(words[0]); const s = Math.max(0, i - 60); return (s ? "…" : "") + t.slice(s, s + 180) + (t.length > s + 180 ? "…" : ""); };
+    const mark = t => { let s = esc(t); words.forEach(w => { s = s.replace(new RegExp("(" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi"), "<mark>$1</mark>"); }); return s; };
+    const res = [];
+    Object.entries(pages()).forEach(([s, p]) => {
+      const text = plain([p.title, p.summary, p.body, Object.values(p.fields || {}).join(" ")].join(" "));
+      if (hit(text.toLowerCase())) res.push({ href: "#/p/" + s, title: p.title, kind: TYPE_LABEL[p.type] || p.type, sn: snip(plain(p.summary + " " + p.body)), score: p.title.toLowerCase().includes(words[0]) ? 0 : 1 });
+    });
+    (hub.sessions || []).forEach(s => { const t = plain(s.recap); if (hit((sessLabel(s) + " " + t).toLowerCase())) res.push({ href: "#/s/" + s.id, title: sessLabel(s), kind: "Session", sn: snip(t), score: 2 }); });
+    res.sort((a, b) => a.score - b.score || a.title.localeCompare(b.title));
+    return '<h1 class="pt">Search</h1><p class="lede">' + res.length + " result" + (res.length === 1 ? "" : "s") + " for “" + esc(q) + "”</p>" +
+      '<ul class="results">' + res.map(r => '<li><a href="' + r.href + '"><b>' + mark(r.title) + '</b></a> <span class="badge">' + esc(r.kind) + '</span><div class="sn">' + mark(r.sn) + "</div></li>").join("") + "</ul>";
+  }
+
+  // ---------- routing ----------
+  function nav(route) {
+    const n = Object.values(pages());
+    const items = [["#/", "Home", null], ["#/sessions", "Sessions", (hub.sessions || []).length]].concat(
+      KINDS.map(k => ["#/k/" + k[0], k[1], k[0] === "party" ? (hub.party || []).length : n.filter(p => k[2](p.type)).length])).filter(x => x[2] !== 0);
+    $("nav").innerHTML = items.map((x, i) => (i === 2 ? '<div class="sep"></div>' : "") + '<a href="' + x[0] + '"' + (route === x[0] ? ' aria-current="page"' : "") + ">" + esc(x[1]) + (x[2] != null ? "<span>" + x[2] + "</span>" : "") + "</a>").join("");
+  }
+  function render() {
+    if (!hub) return;
+    const h = location.hash || "#/"; const q = $("q").value.trim();
+    let m, html, route = h;
+    if (q) { html = viewSearch(q); route = ""; }
+    else if ((m = h.match(/^#\/p\/([a-z0-9-]+)/))) { html = viewPage(m[1]); const t = pages()[m[1]]; const k = t && KINDS.find(x => x[2](t.type)); route = k ? "#/k/" + k[0] : ""; }
+    else if ((m = h.match(/^#\/s\/([a-z0-9-]+)/))) { html = viewSession(m[1]); route = "#/sessions"; }
+    else if (h === "#/sessions") html = viewSessions();
+    else if ((m = h.match(/^#\/k\/([a-z]+)/))) html = viewKind(m[1]);
+    else { html = viewHome(); route = "#/"; }
+    nav(route);
+    $("main").innerHTML = html + '<p class="foot">Updated ' + esc(new Date(hub.exported).toLocaleString()) + "</p>";
+    const st = hub.state || {};
+    $("title").textContent = hub.name || "Player Hub";
+    $("sub").innerHTML = [hub.world && esc(hub.world), st.party_location && ("The party is at <b>" + inline(st.party_location) + "</b>")].filter(Boolean).join(" · ");
+    document.title = (hub.name || "Player Hub") + " · Player Hub";
+  }
+  window.addEventListener("hashchange", () => { $("q").value = ""; render(); window.scrollTo(0, 0); });
+  let qt = null; $("q").addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(render, 120); });
+  $("q").addEventListener("keydown", e => { if (e.key === "Escape") { $("q").value = ""; render(); } });
+
+  // ---------- data ----------
+  function watch(id) {
+    if (unsub) unsub(); ident = id;
+    const url = new URL(location.href); url.searchParams.set("campaign", id); history.replaceState(null, "", url);
+    unsub = db.doc("hub/" + id).onSnapshot(s => {
+      if (!s.exists) { hub = null; $("main").innerHTML = '<p class="wait">This campaign has no Player Hub yet. The DM runs <code>python backend/scripts/hub_export.py</code> to make one.</p>'; return; }
+      hub = s.data(); render();
+    }, () => { $("main").innerHTML = '<p class="wait">Offline; showing nothing rather than something stale.</p>'; });
+  }
+  async function boot() {
+    db = await claude.use("db"); if (!db) { $("main").innerHTML = '<p class="wait">Offline.</p>'; return; }
+    db.doc("settings/index").onSnapshot(s => {
+      const camps = s.exists && Array.isArray(s.data()) ? s.data() : (s.exists ? (s.data().campaigns || []) : []);
+      if (!camps.length) { $("main").innerHTML = '<p class="wait">No Player Hub has been exported yet. The DM runs <code>python backend/scripts/hub_export.py</code>.</p>'; return; }
+      const sel = $("camp"); sel.hidden = camps.length < 2;
+      sel.innerHTML = camps.map(c => '<option value="' + esc(c.identifier) + '">' + esc(c.name) + "</option>").join("");
+      const want = new URLSearchParams(location.search).get("campaign");
+      const id = camps.some(c => c.identifier === want) ? want : camps[0].identifier;
+      sel.value = id; if (id !== ident) watch(id);
+    }, () => {});
+    $("camp").addEventListener("change", e => { location.hash = "#/"; watch(e.target.value); });
+  }
+  // ---------- the password-locked site ----------
+  const hex = b => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, "0")).join("");
+  const unhex = h => new Uint8Array((h.match(/../g) || []).map(x => parseInt(x, 16)));
+  const KEYSTORE = SITE ? "hubkey:" + SITE.salt : "";
+  async function keysFrom(raw) {
+    const enc = await crypto.subtle.importKey("raw", raw.slice(0, 32), "AES-CTR", false, ["decrypt"]);
+    const mac = await crypto.subtle.importKey("raw", raw.slice(32, 64), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    return { enc, mac };
+  }
+  async function derive(pw) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unhex(SITE.salt), iterations: SITE.iter }, base, 512));
+  }
+  async function unseal(k, buf) {
+    const b = new Uint8Array(buf);
+    if (b.length < 52 || String.fromCharCode(b[0], b[1], b[2], b[3]) !== "HUB1") throw new Error("damaged");
+    const head = b.subarray(0, b.length - 32), tag = b.subarray(b.length - 32);
+    if (!(await crypto.subtle.verify("HMAC", k.mac, tag, head))) throw new Error("wrong");
+    return crypto.subtle.decrypt({ name: "AES-CTR", counter: b.slice(4, 20), length: 64 }, k.enc, head.subarray(20));
+  }
+  const fetchBin = f => fetch(f, { cache: "no-cache" }).then(r => { if (!r.ok) throw new Error("missing " + f); return r.arrayBuffer(); });
+  async function open(raw) {
+    const k = await keysFrom(raw);
+    const doc = JSON.parse(new TextDecoder().decode(await unseal(k, await fetchBin(SITE.file))));
+    const srcs = new Set();
+    Object.values(doc.pages || {}).forEach(p => p.image && srcs.add(p.image));
+    (doc.party || []).forEach(c => c.image && srcs.add(c.image));
+    await Promise.all([...srcs].map(async s => {
+      try { blobs[s] = URL.createObjectURL(new Blob([await unseal(k, await fetchBin(s))])); } catch (e) { /* a missing picture shows initials */ }
+    }));
+    return doc;
+  }
+  function showLock(msg) {
+    document.body.classList.add("locked"); $("lockbtn").hidden = true;
+    $("title").textContent = "Player Hub"; $("sub").textContent = ""; document.title = "Player Hub";   // nothing of the campaign shows while locked
+    $("main").innerHTML = '<form class="lock" id="lockform"><h1>Player Hub</h1><p>Enter the password your DM gave the table.</p>' +
+      '<input type="password" id="pw" autocomplete="current-password" aria-label="Password" required>' +
+      '<label class="rm"><input type="checkbox" id="rm" checked> Remember on this device</label>' +
+      '<button type="submit" id="go">Unlock</button><p class="err" id="err">' + esc(msg || "") + "</p></form>";
+    $("pw").focus();
+    $("lockform").addEventListener("submit", async e => {
+      e.preventDefault(); $("go").disabled = true; $("go").textContent = "Unlocking…"; $("err").textContent = "";
+      try {
+        const raw = await derive($("pw").value);
+        const doc = await open(raw);
+        if ($("rm").checked) { try { localStorage.setItem(KEYSTORE, hex(raw)); } catch (x) { /* private browsing */ } }
+        unlocked(doc);
+      } catch (x) {
+        $("go").disabled = false; $("go").textContent = "Unlock";
+        $("err").textContent = String(x.message) === "wrong" ? "That password does not open this hub." : "Could not load the hub (" + x.message + ").";
+      }
+    });
+  }
+  function unlocked(doc) {
+    document.body.classList.remove("locked"); $("lockbtn").hidden = false;
+    hub = doc; render();
+  }
+  async function bootSite() {
+    if (!(window.crypto && crypto.subtle)) { $("main").innerHTML = '<p class="wait">This browser cannot open the hub (it needs a secure https page).</p>'; return; }
+    $("lockbtn").addEventListener("click", () => {
+      try { localStorage.removeItem(KEYSTORE); } catch (x) { /* nothing kept */ }
+      Object.values(blobs).forEach(u => URL.revokeObjectURL(u)); hub = null; $("q").value = ""; showLock("Locked. The password is no longer kept on this device.");
+    });
+    let kept = null; try { kept = localStorage.getItem(KEYSTORE); } catch (x) { /* none */ }
+    if (kept) {
+      try { unlocked(await open(unhex(kept))); return; }
+      catch (x) { try { localStorage.removeItem(KEYSTORE); } catch (y) { /* none */ } return showLock(x.message === "wrong" ? "The password has changed. Ask your DM for the new one." : ""); }
+    }
+    showLock();
+  }
+
+  if (SITE) bootSite();
+  else if (window.claude && window.claude.use) boot(); else $("main").innerHTML = '<p class="wait">Start the console server, then open this page from it.</p>';
+})();
+</script>
